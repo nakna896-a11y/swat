@@ -1,86 +1,871 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Симулятор жизни</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-  <!-- Начинаем качать всё заранее, пока страница ещё собирается -->
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
-  <link rel="preload" as="fetch" crossorigin href="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Michelle.glb">
+/* =====================  ДАННЫЕ  ===================== */
 
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-    }
+const TIERS = {
+  poor: {
+    name: 'Бедная жизнь', money: 100, outfit: 'poor',
+    place: 'Комната в общежитии',
+    room: { w: 3.4, h: 2.5, d: 3.4, wall: '#8a8478', floor: '#5b5650' }
+  },
+  middle: {
+    name: 'Средний достаток', money: 5000, outfit: 'middle',
+    place: 'Съёмная квартира',
+    room: { w: 5.5, h: 2.7, d: 5.5, wall: '#d8d2c6', floor: '#a98a68' }
+  },
+  rich: {
+    name: 'Богатая жизнь', money: 250000, outfit: 'rich',
+    place: 'Особняк',
+    room: { w: 10, h: 4.2, d: 10, wall: '#efe6d6', floor: '#7a5a3c' }
   }
-  </script>
-</head>
-<body>
+};
 
-  <!-- 3D сцена -->
-  <canvas id="scene"></canvas>
-  <div id="loading">Загрузка персонажа…</div>
+// ---- цвета ----
+const SKINS = [
+  { label: 'Светлая', color: '#f3d6c2' },
+  { label: 'Бежевая', color: '#e4b595' },
+  { label: 'Смуглая', color: '#bd8a65' },
+  { label: 'Тёмная', color: '#80563a' }
+];
+const HAIRS = [
+  { label: 'Тёмные', color: '#1f1713' },
+  { label: 'Каштановые', color: '#5b3a26' },
+  { label: 'Рыжие', color: '#a9461f' },
+  { label: 'Светлые', color: '#d7b878' }
+];
+const EYE_COLORS = [
+  { label: 'Карие', color: '#6b4528' },
+  { label: 'Голубые', color: '#4f86c6' },
+  { label: 'Зелёные', color: '#4f9a62' },
+  { label: 'Серые', color: '#8a9096' }
+];
 
-  <!-- ЭКРАН 1: внешность -->
-  <section id="creator-screen" class="screen active">
-    <h1>Создай героиню</h1>
-    <p class="lead">Выбери внешность. Девушка справа меняется сразу.</p>
+// ---- фигура ----
+const FIGS = [
+  { label: 'Стройная',   hip: 0.165, waist: 0.105, bust: 0.125, sh: 0.112, thigh: 0.066, calf: 0.045, arm: 0.029 },
+  { label: 'Средняя',    hip: 0.178, waist: 0.118, bust: 0.140, sh: 0.118, thigh: 0.073, calf: 0.050, arm: 0.032 },
+  { label: 'Пышная',     hip: 0.205, waist: 0.135, bust: 0.165, sh: 0.120, thigh: 0.088, calf: 0.056, arm: 0.037 },
+  { label: 'Спортивная', hip: 0.172, waist: 0.120, bust: 0.130, sh: 0.132, thigh: 0.077, calf: 0.053, arm: 0.038 }
+];
 
-    <div id="tabs" class="tabs"></div>
-    <div id="options" class="options"></div>
+// ---- форма лица ----
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const lowT = yu => clamp01((-yu - 0.15) / 0.85);
 
-    <button id="creator-next" class="primary">Дальше</button>
-    <p id="parts-debug" class="debug"></p>
-  </section>
+const FACES = [
+  { label: 'Овальное',   sx: 0.086, sy: 0.108, sz: 0.094, w: yu => 1 - 0.30 * Math.pow(lowT(yu), 1.4) },
+  { label: 'Круглое',    sx: 0.092, sy: 0.100, sz: 0.096, w: yu => 1 - 0.07 * lowT(yu) },
+  { label: 'Квадратное', sx: 0.090, sy: 0.104, sz: 0.094, flat: -0.82,
+    w: yu => 1 + 0.25 * Math.max(0, (-yu - 0.5) / 0.5) - 0.02 * lowT(yu) },
+  { label: 'Сердцем',    sx: 0.088, sy: 0.106, sz: 0.093,
+    w: yu => (1 + 0.06 * clamp01((yu - 0.1) / 0.6)) * (1 - 0.42 * Math.pow(lowT(yu), 1.3)) }
+];
 
-  <!-- ЭКРАН 2: выбор старта -->
-  <section id="start-screen" class="screen">
-    <h1>С чего начнётся её история?</h1>
-    <p class="lead">Выбери стартовые условия.</p>
+// ---- глаза ----
+const EYESHAPES = [
+  { label: 'Миндалевидные', sx: 1.15, sy: 0.85, tilt: 0.12, lid: 0.41, iris: 0.0068 },
+  { label: 'Круглые',       sx: 1.00, sy: 1.00, tilt: 0.00, lid: 0.36, iris: 0.0078 },
+  { label: 'Узкие',         sx: 1.25, sy: 0.75, tilt: 0.20, lid: 0.44, iris: 0.0065 },
+  { label: 'Большие',       sx: 1.10, sy: 1.10, tilt: 0.05, lid: 0.35, iris: 0.0088 }
+];
 
-    <div class="choices">
-      <button class="choice" data-tier="poor">
-        <span class="choice-title">Бедная жизнь</span>
-        <span class="choice-text">Комната в общежитии. Всё придётся заработать самой.</span>
-        <span class="choice-money">$100</span>
-      </button>
+// ---- нос ----
+const NOSES = [
+  { label: 'Прямой',  len: 1.00, tip: 0.0095, wing: 0.0085, upturn: 0.00, bridge: 0.0062 },
+  { label: 'Курносый', len: 0.80, tip: 0.0095, wing: 0.0085, upturn: 0.38, bridge: 0.0055 },
+  { label: 'Широкий', len: 0.95, tip: 0.0115, wing: 0.0125, upturn: 0.10, bridge: 0.0075 },
+  { label: 'Тонкий',  len: 1.10, tip: 0.0072, wing: 0.0065, upturn: 0.00, bridge: 0.0048 }
+];
 
-      <button class="choice" data-tier="middle">
-        <span class="choice-title">Средний достаток</span>
-        <span class="choice-text">Съёмная квартира и немного накоплений.</span>
-        <span class="choice-money">$5,000</span>
-      </button>
+// ---- рот ----
+const MOUTHS = [
+  { label: 'Полные губы', w: 1.00, up: 0.0058, low: 0.0085, smile: 0.05 },
+  { label: 'Тонкие губы', w: 0.95, up: 0.0038, low: 0.0050, smile: 0.00 },
+  { label: 'Улыбка',      w: 1.25, up: 0.0050, low: 0.0072, smile: 0.22 },
+  { label: 'Бантиком',    w: 0.80, up: 0.0068, low: 0.0085, smile: 0.08 }
+];
 
-      <button class="choice" data-tier="rich">
-        <span class="choice-title">Богатая жизнь</span>
-        <span class="choice-text">Особняк и деньги семьи. Но что дальше?</span>
-        <span class="choice-money">$250,000</span>
-      </button>
-    </div>
+const HAIRSTYLES = [{ label: 'Длинные' }, { label: 'Каре' }, { label: 'Хвост' }, { label: 'Пучок' }];
 
-    <button id="to-creator" class="link-btn">← Изменить внешность</button>
-    <p class="hint">Зажми мышь и крути девушку.</p>
-  </section>
+// ---- одежда ----
+const OUTFITS = {
+  // стартовая: белая футболка и синие джинсы
+  basic: {
+    top: '#f1f1f1', topFrom: 1.06, topTo: 1.47, topOff: 0.007, sleeves: 'short',
+    bottom: 'jeans', bottomColor: '#3f5f8f', shoes: '#f4f4f4', sole: '#e0e0e0'
+  },
+  poor: {
+    top: '#8d8f93', topFrom: 1.02, topTo: 1.47, topOff: 0.010, sleeves: 'long',
+    bottom: 'jeans', bottomColor: '#454f5e', shoes: '#3a3a3f', sole: '#d0d0d0'
+  },
+  middle: {
+    top: '#e8e2d8', topFrom: 1.06, topTo: 1.47, topOff: 0.007, sleeves: 'short',
+    bottom: 'skirt', bottomColor: '#4a6a9a', skirt: [[0.055, 0.8], [0.09, 0.62]],
+    shoes: '#f4f4f4', sole: '#e0e0e0'
+  },
+  rich: {
+    top: '#16161f', topFrom: 1.10, topTo: 1.37, topOff: 0.007, sleeves: 'none',
+    bottom: 'skirt', bottomColor: '#8b1e3f', skirt: [[0.045, 0.75], [0.07, 0.5], [0.085, 0.28]],
+    shoes: '#8b1e3f', sole: '#8b1e3f', belt: true, jewelry: true
+  }
+};
 
-  <!-- ЭКРАН 3: игра -->
-  <section id="game-screen" class="screen">
-    <div class="hud">
-      <div class="pill"><span class="pill-label">Деньги</span><b id="money">$0</b></div>
-      <div class="pill"><span class="pill-label">День</span><b id="day">1</b></div>
-      <div class="pill"><span class="pill-label">Жильё</span><b id="place"></b></div>
-      <div class="pill wide"><b id="tier-name"></b></div>
-      <button id="back-btn" class="back-btn">В меню</button>
-    </div>
-    <p class="hint bottom">Мышь — вращать, колесо — приблизить</p>
-  </section>
+// ---- вкладки внешности: у каждой по 4 варианта ----
+const CATEGORIES = [
+  { id: 'figure',    title: 'Фигура',        options: FIGS },
+  { id: 'face',      title: 'Форма лица',    options: FACES },
+  { id: 'eyeShape',  title: 'Форма глаз',    options: EYESHAPES },
+  { id: 'nose',      title: 'Нос',           options: NOSES },
+  { id: 'mouth',     title: 'Рот',           options: MOUTHS },
+  { id: 'hairStyle', title: 'Причёска',      options: HAIRSTYLES },
+  { id: 'hair',      title: 'Цвет волос',    options: HAIRS },
+  { id: 'skin',      title: 'Цвет кожи',     options: SKINS },
+  { id: 'eyes',      title: 'Цвет глаз',     options: EYE_COLORS }
+];
 
-  <script type="module" src="script.js"></script>
-</body>
-</html>
+// Стартовая героиня: светлая кожа, длинные каштановые волосы, голубые глаза,
+// овальное лицо, футболка и джинсы, без очков и прочего
+const DEFAULT_LOOK = { figure: 1, face: 0, eyeShape: 0, nose: 0, mouth: 0, hairStyle: 0, hair: 1, skin: 0, eyes: 1 };
+
+const state = {
+  tier: null, money: 0, day: 1,
+  look: { ...DEFAULT_LOOK },
+  tab: 'figure',
+  outfit: 'basic'
+};
+
+/* =====================  СЦЕНА  ===================== */
+
+const canvas = document.getElementById('scene');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+camera.position.set(0, 1.15, 4.8);
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0.9, 0);
+controls.enablePan = false;
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.9;
+controls.maxDistance = 7;
+controls.maxPolarAngle = Math.PI * 0.53;
+controls.minPolarAngle = Math.PI * 0.25;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 1.0;
+
+const key = new THREE.DirectionalLight(0xffeedd, 2.2);
+key.position.set(2.5, 4, 3);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -2; key.shadow.camera.right = 2;
+key.shadow.camera.top = 2.5; key.shadow.camera.bottom = -1;
+key.shadow.camera.near = 0.5; key.shadow.camera.far = 12;
+key.shadow.bias = -0.0005;
+key.shadow.normalBias = 0.02;
+scene.add(key);
+
+const rim = new THREE.DirectionalLight(0x9db4ff, 1.4);
+rim.position.set(-3, 2.5, -3);
+scene.add(rim);
+
+const platform = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.1, 1.15, 0.05, 80),
+  new THREE.MeshStandardMaterial({ color: '#2b2833', roughness: 0.55, metalness: 0.2 })
+);
+platform.position.y = -0.025;
+platform.receiveShadow = true;
+scene.add(platform);
+
+const shadowFloor = new THREE.Mesh(
+  new THREE.PlaneGeometry(20, 20),
+  new THREE.ShadowMaterial({ opacity: 0.35 })
+);
+shadowFloor.rotation.x = -Math.PI / 2;
+shadowFloor.position.y = -0.051;
+shadowFloor.receiveShadow = true;
+scene.add(shadowFloor);
+
+/* =====================  ПОМОЩНИКИ  ===================== */
+
+function mk(geo, mat) {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+function ball(r, mat, sx = 1, sy = 1, sz = 1) {
+  const m = mk(new THREE.SphereGeometry(r, 28, 20), mat);
+  m.scale.set(sx, sy, sz);
+  return m;
+}
+function cyl(rt, rb, h, mat, seg = 24) {
+  return mk(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+}
+function lathe(pts, mat, zScale = 0.62) {
+  const m = mk(new THREE.LatheGeometry(pts, 48), mat);
+  m.scale.z = zScale;
+  return m;
+}
+function stdMat(color, roughness = 0.8, double = false) {
+  return new THREE.MeshStandardMaterial({
+    color, roughness, side: double ? THREE.DoubleSide : THREE.FrontSide
+  });
+}
+function disposeGroup(g) {
+  g.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      if (o.material.map) o.material.map.dispose();
+      o.material.dispose();
+    }
+  });
+}
+
+/* =====================  ЖИЛЬЁ (пока коробка)  ===================== */
+
+let roomGroup = null;
+
+function clearRoom() {
+  if (!roomGroup) return;
+  scene.remove(roomGroup);
+  disposeGroup(roomGroup);
+  roomGroup = null;
+}
+
+function buildRoom(r) {
+  clearRoom();
+  roomGroup = new THREE.Group();
+
+  const walls = new THREE.Mesh(
+    new THREE.BoxGeometry(r.w, r.h, r.d),
+    new THREE.MeshStandardMaterial({ color: r.wall, roughness: 0.95, side: THREE.BackSide })
+  );
+  walls.position.y = r.h / 2;
+  walls.receiveShadow = true;
+
+  const edges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(walls.geometry),
+    new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 })
+  );
+  edges.position.y = r.h / 2;
+
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(r.w, r.d),
+    new THREE.MeshStandardMaterial({ color: r.floor, roughness: 0.8 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0.001;
+  floor.receiveShadow = true;
+
+  roomGroup.add(walls, edges, floor);
+  scene.add(roomGroup);
+}
+
+/* =====================  ДЕВУШКА: ГОЛОВА  ===================== */
+
+function makeHeadGeometry(F) {
+  const g = new THREE.SphereGeometry(1, 56, 40);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const w = F.w(y);
+    const yy = F.flat !== undefined ? Math.max(y, F.flat) : y;
+    p.setXYZ(i, x * F.sx * w, yy * F.sy, z * F.sz);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// Где поверхность головы по оси Z в точке (x, y) — чтобы приклеить черты лица
+function headZ(F, x, y) {
+  const yu = y / F.sy;
+  const xu = x / (F.sx * F.w(yu));
+  const v = 1 - xu * xu - yu * yu;
+  return F.sz * Math.sqrt(Math.max(v, 0.0001));
+}
+
+function irisTexture(hex) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const base = new THREE.Color(hex);
+  const light = base.clone().lerp(new THREE.Color('#ffffff'), 0.35).getStyle();
+  const dark = base.clone().multiplyScalar(0.45).getStyle();
+  const grad = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, light);
+  grad.addColorStop(0.55, hex);
+  grad.addColorStop(0.92, dark);
+  grad.addColorStop(1, '#1a1210');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#070606';
+  g.beginPath(); g.arc(64, 64, 22, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.9)';
+  g.beginPath(); g.arc(84, 46, 8, 0, Math.PI * 2); g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildEye(side, E, F, ctx) {
+  const R = 0.0125;
+  const ex = 0.0375 * (F.sx / 0.088);
+  const ey = 0.012;
+  const g = new THREE.Group();
+  g.position.set(side * ex, ey, headZ(F, ex, ey) - 0.004);
+  g.rotation.z = side * E.tilt;
+
+  const sc = new THREE.Group();
+  sc.scale.set(E.sx, E.sy, 0.75);
+  g.add(sc);
+
+  // белок
+  sc.add(ball(R, ctx.scleraM));
+
+  // радужка: кусочек шара с радиальной текстурой
+  const irisGeo = new THREE.SphereGeometry(R * 1.004, 32, 12, 0, Math.PI * 2, 0, Math.asin(E.iris / R));
+  irisGeo.rotateX(Math.PI / 2);
+  const pos = irisGeo.attributes.position;
+  const uv = irisGeo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, 0.5 + pos.getX(i) / (2 * E.iris), 0.5 + pos.getY(i) / (2 * E.iris));
+  }
+  sc.add(new THREE.Mesh(irisGeo, ctx.irisM));
+
+  // верхнее веко
+  const lid = mk(new THREE.SphereGeometry(R * 1.06, 28, 14, 0, Math.PI * 2, 0, Math.PI * E.lid), ctx.skinM);
+  sc.add(lid);
+
+  // линия ресниц по краю века
+  const lash = mk(new THREE.TorusGeometry(R * 1.06 * Math.sin(Math.PI * E.lid), 0.0011, 8, 40), ctx.lashM);
+  lash.rotation.x = Math.PI / 2;
+  lash.position.y = R * 1.06 * Math.cos(Math.PI * E.lid);
+  sc.add(lash);
+
+  return g;
+}
+
+function buildNose(N, F, skinM) {
+  const g = new THREE.Group();
+  const ny = -0.010;
+  g.position.set(0, ny, headZ(F, 0, ny) - 0.004);
+  g.rotation.x = -N.upturn * 0.5;
+
+  const bridge = ball(1, skinM, N.bridge, 0.016 * N.len, 0.0075);
+  bridge.position.set(0, 0.008 * N.len, 0.002);
+  g.add(bridge);
+
+  const tip = ball(N.tip, skinM);
+  tip.position.set(0, -0.006, 0.0125 + 0.003 * N.len);
+  g.add(tip);
+
+  [-1, 1].forEach(s => {
+    const wing = ball(N.wing * 0.8, skinM);
+    wing.position.set(s * (0.0085 + N.wing * 0.4), -0.0065, 0.007);
+    g.add(wing);
+  });
+  return g;
+}
+
+function buildMouth(M, F, ctx) {
+  const g = new THREE.Group();
+  const my = -0.047;
+
+  function piece(x, y, rx, ry, rz, rot) {
+    const m = ball(1, ctx.lipM, rx, ry, rz);
+    m.position.set(x, my + y, headZ(F, x, my + y) - rz * 0.4);
+    m.rotation.z = rot;
+    g.add(m);
+  }
+
+  // тёмная линия рта
+  const line = mk(new THREE.BoxGeometry(0.027 * M.w, 0.0016, 0.004), ctx.mouthLineM);
+  line.position.set(0, my - 0.0005, headZ(F, 0, my) - 0.003);
+  g.add(line);
+
+  // верхняя губа
+  piece(0, 0.0022, 0.0095 * M.w, M.up, 0.007, 0);
+  // нижняя губа
+  piece(0, -0.0065, 0.011 * M.w, M.low, 0.0075, 0);
+  [-1, 1].forEach(s => {
+    piece(s * 0.0135 * M.w, 0.0015 + M.smile * 0.012, 0.0085 * M.w, M.up * 0.8, 0.006, s * M.smile);
+    piece(s * 0.012 * M.w, -0.0045 + M.smile * 0.008, 0.0095 * M.w, M.low * 0.8, 0.0065, s * M.smile);
+  });
+  return g;
+}
+
+function buildHair(style, F, hairM) {
+  const g = new THREE.Group();
+  const hx = F.sx * 1.07, hy = F.sy * 1.07, hz = F.sz * 1.09;
+
+  const cap = new THREE.Group();
+  cap.scale.set(hx, hy, hz);
+  g.add(cap);
+
+  // макушка
+  cap.add(mk(new THREE.SphereGeometry(1, 40, 22, 0, Math.PI * 2, 0, Math.PI * 0.30), hairM));
+  // бока и затылок
+  cap.add(mk(new THREE.SphereGeometry(1.003, 40, 26, Math.PI * 0.92, Math.PI * 1.16, 0, Math.PI * 0.62), hairM));
+  // чёлка (у длинных и каре)
+  if (style <= 1) {
+    cap.add(mk(new THREE.SphereGeometry(1.006, 32, 12, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.27, Math.PI * 0.10), hairM));
+  }
+
+  if (style === 0) {
+    // длинные: масса сзади и две пряди спереди
+    const back = mk(new THREE.CylinderGeometry(F.sx * 1.12, F.sx * 0.95, 0.5, 32, 1, true, Math.PI * 0.45, Math.PI * 1.1), hairM);
+    back.position.set(0, -0.26, -0.04);
+    back.scale.z = 0.75;
+    g.add(back);
+    [-1, 1].forEach(s => {
+      const lock = mk(new THREE.CapsuleGeometry(0.014, 0.2, 6, 12), hairM);
+      lock.position.set(s * (F.sx * 1.02), -0.13, 0.015);
+      lock.rotation.z = s * 0.05;
+      g.add(lock);
+    });
+  } else if (style === 1) {
+    // каре
+    const back = mk(new THREE.CylinderGeometry(F.sx * 1.12, F.sx * 1.2, 0.17, 32, 1, true, Math.PI * 0.3, Math.PI * 1.4), hairM);
+    back.position.set(0, -0.075, -0.015);
+    back.scale.z = 0.85;
+    g.add(back);
+    [-1, 1].forEach(s => {
+      const lock = mk(new THREE.CapsuleGeometry(0.016, 0.07, 6, 12), hairM);
+      lock.position.set(s * (F.sx * 1.04), -0.055, 0.02);
+      g.add(lock);
+    });
+  } else if (style === 2) {
+    // хвост
+    const tie = ball(0.014, stdMat('#222222', 0.6));
+    tie.position.set(0, 0.03, -F.sz * 1.04);
+    g.add(tie);
+    const tail = cyl(0.03, 0.012, 0.3, hairM, 16);
+    tail.position.set(0, -0.12, -F.sz * 1.04 - 0.035);
+    tail.rotation.x = 0.2;
+    g.add(tail);
+  } else {
+    // пучок
+    const bun = ball(0.05, hairM, 1, 0.9, 1);
+    bun.position.set(0, F.sy * 1.05 + 0.025, -0.03);
+    g.add(bun);
+    const band = mk(new THREE.TorusGeometry(0.036, 0.008, 10, 24), stdMat('#222222', 0.6));
+    band.position.set(0, F.sy * 1.05 - 0.005, -0.03);
+    band.rotation.x = 1.25;
+    g.add(band);
+  }
+  return g;
+}
+
+/* =====================  ДЕВУШКА: СБОРКА  ===================== */
+
+function buildGirl(look, outfitKey) {
+  const fig = FIGS[look.figure];
+  const F = FACES[look.face];
+  const o = OUTFITS[outfitKey];
+  const root = new THREE.Group();
+  const rig = { root, arms: [], legs: [], head: null };
+
+  const skinColor = SKINS[look.skin].color;
+  const skinM = new THREE.MeshPhysicalMaterial({
+    color: skinColor, roughness: 0.58, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd9c8')
+  });
+  const hairM = new THREE.MeshStandardMaterial({
+    color: HAIRS[look.hair].color, roughness: 0.4, side: THREE.DoubleSide
+  });
+
+  // профиль торса (для кожи и одежды один и тот же, поэтому всё садится по фигуре)
+  const keys = [
+    [fig.hip * 0.85, 0.86], [fig.hip, 0.95], [fig.hip * 0.6 + fig.waist * 0.4, 1.04],
+    [fig.waist, 1.13], [(fig.waist + fig.bust) / 2 + 0.004, 1.22], [fig.bust, 1.30],
+    [fig.bust * 0.97, 1.38], [fig.sh, 1.45], [0.05, 1.49]
+  ];
+  const samples = new THREE.CatmullRomCurve3(keys.map(([r, y]) => new THREE.Vector3(r, y, 0))).getPoints(160);
+  const prof = (y0, y1, off) =>
+    samples.filter(p => p.y >= y0 && p.y <= y1).map(p => new THREE.Vector2(p.x + off, p.y));
+
+  // --- тело ---
+  root.add(lathe(prof(0.86, 1.49, 0), skinM));
+  const hipCap = ball(1, skinM, fig.hip * 0.93, 0.10, fig.hip * 0.6);
+  hipCap.position.y = 0.9;
+  root.add(hipCap);
+
+  const neck = cyl(0.038, 0.044, 0.13, skinM);
+  neck.position.y = 1.47;
+  root.add(neck);
+
+  // --- ноги ---
+  const lx = fig.hip * 0.48;
+  [-1, 1].forEach(s => {
+    const leg = new THREE.Group();
+    leg.position.set(s * lx, 0.9, 0);
+
+    const thigh = cyl(fig.thigh, fig.thigh * 0.72, 0.42, skinM); thigh.position.y = -0.21;
+    const knee = ball(fig.thigh * 0.72, skinM);                  knee.position.y = -0.42;
+    const calf = cyl(fig.calf, fig.calf * 0.7, 0.41, skinM);     calf.position.y = -0.625;
+    const ankle = ball(fig.calf * 0.7, skinM);                   ankle.position.y = -0.83;
+    leg.add(thigh, knee, calf, ankle);
+
+    // обувь
+    const shoeM = stdMat(o.shoes, 0.5);
+    const soleM = stdMat(o.sole, 0.7);
+    const shoe = ball(0.05, shoeM, 1, 0.8, 2.2); shoe.position.set(0, -0.858, 0.045);
+    const sole = ball(0.05, soleM, 1.03, 0.28, 2.25); sole.position.set(0, -0.886, 0.045);
+    leg.add(shoe, sole);
+
+    // джинсы на ногах
+    if (o.bottom === 'jeans') {
+      const jm = stdMat(o.bottomColor, 0.85, true);
+      const jt = cyl(fig.thigh + 0.009, fig.thigh * 0.72 + 0.009, 0.42, jm); jt.position.y = -0.21;
+      const jk = ball(fig.thigh * 0.72 + 0.009, jm);                         jk.position.y = -0.42;
+      const jc = cyl(fig.calf + 0.008, fig.calf * 0.7 + 0.012, 0.405, jm);  jc.position.y = -0.6225;
+      leg.add(jt, jk, jc);
+    }
+
+    root.add(leg);
+    rig.legs.push(leg);
+  });
+
+  // --- руки ---
+  const topM = stdMat(o.top, 0.85, true);
+  [-1, 1].forEach(s => {
+    const pivot = new THREE.Group();
+    pivot.position.set(s * (fig.sh + 0.052), 1.425, 0);
+    pivot.rotation.z = s * 0.09;
+
+    const a = fig.arm;
+    pivot.add(ball(a * 1.45, skinM));
+    const up = cyl(a * 1.15, a * 0.92, 0.28, skinM); up.position.y = -0.14; pivot.add(up);
+
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.28;
+    elbow.rotation.x = -0.25;
+    elbow.add(ball(a * 0.9, skinM));
+    const fo = cyl(a * 0.9, a * 0.72, 0.25, skinM); fo.position.y = -0.125; elbow.add(fo);
+    const hand = ball(0.03, skinM, 1, 1.35, 0.65); hand.position.y = -0.275; elbow.add(hand);
+    pivot.add(elbow);
+
+    // рукава
+    if (o.sleeves !== 'none') {
+      pivot.add(ball(a * 1.7, topM));
+      if (o.sleeves === 'long') {
+        const su = cyl(a * 1.5, a * 1.28, 0.28, topM); su.position.y = -0.14; pivot.add(su);
+        elbow.add(ball(a * 1.3, topM));
+        const sf = cyl(a * 1.25, a * 1.05, 0.2, topM); sf.position.y = -0.1; elbow.add(sf);
+      } else {
+        const su = cyl(a * 1.55, a * 1.42, 0.15, topM); su.position.y = -0.075; pivot.add(su);
+      }
+    }
+
+    root.add(pivot);
+    rig.arms.push({ pivot, elbow, side: s });
+  });
+
+  // --- верх ---
+  root.add(lathe(prof(o.topFrom, o.topTo, o.topOff), topM));
+
+  // --- низ ---
+  const botM = stdMat(o.bottomColor, 0.85, true);
+  if (o.bottom === 'jeans') {
+    root.add(lathe(prof(0.86, 1.14, 0.009), botM));
+    const hip = ball(1, botM, (fig.hip + 0.01) * 0.93, 0.108, fig.hip * 0.62);
+    hip.position.y = 0.9;
+    root.add(hip);
+  } else {
+    const pts = [
+      [fig.waist + 0.016, 1.13],
+      [fig.hip * 0.6 + fig.waist * 0.4 + 0.012, 1.04],
+      [fig.hip + 0.014, 0.95],
+      ...o.skirt.map(([dr, y]) => [fig.hip + dr, y])
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    root.add(lathe(new THREE.SplineCurve(pts).getPoints(40), botM, 0.66));
+  }
+
+  // пояс и украшения
+  const gold = new THREE.MeshStandardMaterial({ color: '#d4af37', roughness: 0.25, metalness: 0.8 });
+  if (o.belt) {
+    const wrap = new THREE.Group();
+    wrap.scale.z = 0.64;
+    const belt = mk(new THREE.TorusGeometry(fig.waist + 0.02, 0.008, 10, 56), gold);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = 1.13;
+    wrap.add(belt);
+    root.add(wrap);
+  }
+  if (o.jewelry) {
+    const chain = mk(new THREE.TorusGeometry(0.055, 0.004, 8, 40), gold);
+    chain.rotation.x = Math.PI / 2 + 0.1;
+    chain.position.set(0, 1.45, 0.005);
+    const pendant = ball(0.01, gold);
+    pendant.position.set(0, 1.43, 0.079);
+    root.add(chain, pendant);
+  }
+
+  // --- голова ---
+  const head = new THREE.Group();
+  head.position.y = 1.585;
+  root.add(head);
+  rig.head = head;
+
+  head.add(mk(makeHeadGeometry(F), skinM));
+
+  // уши
+  [-1, 1].forEach(s => {
+    const ear = ball(0.014, skinM, 0.4, 1, 0.7);
+    ear.position.set(s * F.sx * 0.98, -0.005, 0);
+    head.add(ear);
+  });
+
+  const ctx = {
+    skinM,
+    scleraM: new THREE.MeshStandardMaterial({ color: '#f4efe9', roughness: 0.35 }),
+    irisM: new THREE.MeshPhysicalMaterial({ map: irisTexture(EYE_COLORS[look.eyes].color), roughness: 0.25, clearcoat: 1 }),
+    lashM: new THREE.MeshStandardMaterial({ color: '#1a1210', roughness: 0.6 }),
+    lipM: new THREE.MeshStandardMaterial({
+      color: new THREE.Color(skinColor).lerp(new THREE.Color('#b5485a'), 0.55), roughness: 0.4
+    }),
+    mouthLineM: new THREE.MeshStandardMaterial({ color: '#5a2a30', roughness: 0.8 })
+  };
+
+  const E = EYESHAPES[look.eyeShape];
+  head.add(buildEye(-1, E, F, ctx), buildEye(1, E, F, ctx));
+
+  // брови
+  const browM = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(HAIRS[look.hair].color).multiplyScalar(0.8), roughness: 0.6
+  });
+  [-1, 1].forEach(s => {
+    const bx = 0.0385 * (F.sx / 0.088);
+    const brow = mk(new THREE.CapsuleGeometry(0.0026, 0.028, 4, 8), browM);
+    brow.rotation.z = Math.PI / 2 + s * 0.1;
+    brow.position.set(s * bx, 0.040, headZ(F, bx, 0.040) - 0.0005);
+    head.add(brow);
+  });
+
+  head.add(buildNose(NOSES[look.nose], F, skinM));
+  head.add(buildMouth(MOUTHS[look.mouth], F, ctx));
+  head.add(buildHair(look.hairStyle, F, hairM));
+
+  // серьги
+  if (o.jewelry) {
+    [-1, 1].forEach(s => {
+      const x = F.sx * F.w(-0.04 / F.sy) + 0.001;
+      const stud = ball(0.009, gold); stud.position.set(s * x, -0.04, 0.005);
+      const drop = ball(0.006, gold); drop.position.set(s * x, -0.062, 0.005);
+      head.add(stud, drop);
+    });
+  }
+
+  return { group: root, rig };
+}
+
+let girl = null;
+let rig = null;
+const debugEl = document.getElementById('debug');
+
+function rebuild() {
+  // Сначала собираем новую, и только потом убираем старую:
+  // если что-то сломается, на экране останется прежняя девушка, а кнопки продолжат работать
+  let built;
+  try {
+    built = buildGirl(state.look, state.outfit);
+  } catch (err) {
+    console.error(err);
+    if (debugEl) {
+      debugEl.textContent = 'Ошибка при сборке: ' + err.message;
+      debugEl.classList.add('error');
+    }
+    return;
+  }
+  if (debugEl && debugEl.classList.contains('error')) {
+    debugEl.textContent = 'версия 3';
+    debugEl.classList.remove('error');
+  }
+  if (girl) {
+    scene.remove(girl);
+    disposeGroup(girl);
+  }
+  girl = built.group;
+  rig = built.rig;
+  scene.add(girl);
+}
+
+// Лёгкие движения в покое: дыхание, перенос веса, осматривается, руки двигаются
+function updateRig(t) {
+  if (!rig) return;
+  rig.root.scale.y = 1 + Math.sin(t * 1.7) * 0.003;
+  rig.root.rotation.z = Math.sin(t * 0.45) * 0.012;
+  rig.root.rotation.y = Math.sin(t * 0.3) * 0.04;
+
+  rig.head.rotation.y = Math.sin(t * 0.6) * 0.18;
+  rig.head.rotation.x = Math.sin(t * 0.5) * 0.03;
+  rig.head.rotation.z = Math.sin(t * 0.4) * 0.03;
+
+  rig.arms.forEach((a, i) => {
+    a.pivot.rotation.z = a.side * (0.09 + 0.03 * Math.sin(t * 0.7 + i));
+    a.pivot.rotation.x = 0.06 * Math.sin(t * 0.6 + i * 2);
+    a.elbow.rotation.x = -0.3 + 0.15 * Math.sin(t * 0.4 + i * 1.7);
+  });
+  rig.legs.forEach((l, i) => {
+    l.rotation.x = 0.035 * Math.sin(t * 0.45 + i * Math.PI);
+  });
+}
+
+/* =====================  ИНТЕРФЕЙС  ===================== */
+
+const creatorScreen = document.getElementById('creator-screen');
+const startScreen = document.getElementById('start-screen');
+const gameScreen = document.getElementById('game-screen');
+const tabsEl = document.getElementById('tabs');
+const optionsEl = document.getElementById('options');
+
+function renderCreator() {
+  tabsEl.innerHTML = '';
+  CATEGORIES.forEach(cat => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab' + (state.tab === cat.id ? ' active' : '');
+    b.textContent = cat.title;
+    b.addEventListener('click', () => { state.tab = cat.id; renderCreator(); });
+    tabsEl.appendChild(b);
+  });
+
+  optionsEl.innerHTML = '';
+  const cat = CATEGORIES.find(c => c.id === state.tab);
+  cat.options.forEach((opt, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'option' + (state.look[cat.id] === i ? ' active' : '');
+    if (opt.color) {
+      const sw = document.createElement('span');
+      sw.className = 'swatch';
+      sw.style.background = opt.color;
+      b.appendChild(sw);
+    }
+    b.appendChild(document.createTextNode(opt.label));
+    b.addEventListener('click', () => {
+      state.look[cat.id] = i;
+      renderCreator();   // кнопки обновляются в любом случае
+      rebuild();
+    });
+    optionsEl.appendChild(b);
+  });
+}
+
+// Сдвиг картинки: на ПК девушка справа от меню, на узком экране — над меню
+const view = { x: 0.2, y: 0, tx: 0.2, ty: 0 };
+
+function isPortrait() {
+  return window.innerWidth / window.innerHeight < 0.95;
+}
+
+function updateViewTargets() {
+  const inGame = gameScreen.classList.contains('active');
+  view.tx = inGame ? 0 : (isPortrait() ? 0 : 0.2);
+  view.ty = inGame ? 0 : (isPortrait() ? 0.17 : 0);
+}
+
+function applyShift() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.setViewOffset(w, h, -w * view.x, h * view.y, w, h);
+}
+
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = isPortrait() ? 44 : 30;
+  camera.updateProjectionMatrix();
+  updateViewTargets();
+  view.x = view.tx;
+  view.y = view.ty;
+  applyShift();
+}
+window.addEventListener('resize', resize);
+resize();
+
+function showScreen(screen) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  screen.classList.add('active');
+  updateViewTargets();
+}
+
+function renderHud() {
+  document.getElementById('money').textContent = '$' + state.money.toLocaleString('en-US');
+  document.getElementById('day').textContent = state.day;
+}
+
+function startGame(tierKey) {
+  const tier = TIERS[tierKey];
+  state.tier = tierKey;
+  state.money = tier.money;
+  state.day = 1;
+  state.outfit = tier.outfit;
+  rebuild();
+
+  document.getElementById('tier-name').textContent = tier.name;
+  document.getElementById('place').textContent = tier.place;
+  renderHud();
+
+  buildRoom(tier.room);
+  platform.visible = false;
+  shadowFloor.visible = false;
+  controls.maxDistance = 9;
+  controls.autoRotate = false;
+  showScreen(gameScreen);
+}
+
+function backToMenu() {
+  clearRoom();
+  state.outfit = 'basic';
+  rebuild();
+  platform.visible = true;
+  shadowFloor.visible = true;
+  controls.maxDistance = 7;
+  controls.autoRotate = true;
+  showScreen(startScreen);
+}
+
+document.querySelectorAll('.choice').forEach(btn => {
+  btn.addEventListener('click', () => startGame(btn.dataset.tier));
+});
+document.getElementById('back-btn').addEventListener('click', backToMenu);
+document.getElementById('creator-next').addEventListener('click', () => showScreen(startScreen));
+document.getElementById('to-creator').addEventListener('click', () => showScreen(creatorScreen));
+
+renderCreator();
+rebuild();
+
+/* =====================  ЦИКЛ  ===================== */
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  updateRig(clock.getElapsedTime());
+
+  if (Math.abs(view.tx - view.x) > 0.0005 || Math.abs(view.ty - view.y) > 0.0005) {
+    view.x += (view.tx - view.x) * 0.08;
+    view.y += (view.ty - view.y) * 0.08;
+    applyShift();
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
