@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Симулятор жизни</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+
+  <!-- 3D сцена -->
+  <canvas id="scene"></canvas>
+  <div id="loading">Загрузка…</div>
+
+  <!-- ЭКРАН 1: выбор старта -->
+  <section id="start-screen" class="screen active">
+    <h1>Симулятор жизни</h1>
+    <p class="lead">С чего начнётся её история?</p>
+
+    <div class="choices">
+      <button class="choice" data-tier="poor">
+        <span class="choice-title">Бедная жизнь</span>
+        <span class="choice-text">Старая толстовка, потёртые джинсы. Всё придётся заработать самой.</span>
+        <span class="choice-money">$100</span>
+      </button>
+
+      <button class="choice" data-tier="middle">
+        <span class="choice-title">Средний достаток</span>
+        <span class="choice-text">Аккуратная одежда, съёмная квартира, немного накоплений.</span>
+        <span class="choice-money">$5,000</span>
+      </button>
+
+      <button class="choice" data-tier="rich">
+        <span class="choice-title">Богатая жизнь</span>
+        <span class="choice-text">Дорогие вещи и деньги семьи. Но что дальше?</span>
+        <span class="choice-money">$250,000</span>
+      </button>
+    </div>
+
+    <p class="hint">Наведи на вариант — увидишь наряд. Зажми мышь и крути девушку.</p>
+  </section>
+
+  <!-- ЭКРАН 2: игра -->
+  <section id="game-screen" class="screen">
+    <div class="hud">
+      <div class="pill"><span class="pill-label">Деньги</span><b id="money">$0</b></div>
+      <div class="pill"><span class="pill-label">День</span><b id="day">1</b></div>
+      <div class="pill wide"><b id="tier-name"></b></div>
+      <button id="back-btn" class="back-btn">В меню</button>
+    </div>
+    <p class="hint bottom">Мышь — вращать, колесо — приблизить</p>
+  </section>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>
