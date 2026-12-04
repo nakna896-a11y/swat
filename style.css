@@ -1,0 +1,139 @@
+:root {
+  --ink: #2b2236;
+  --muted: #75697f;
+  --accent: #7c3a8c;
+  --accent-soft: #f1e3f5;
+  --card: rgba(255, 255, 255, 0.78);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; overflow: hidden; }
+
+body {
+  font-family: "Nunito", "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: linear-gradient(160deg, #f8e9ef 0%, #e6dcf3 55%, #d3d6f1 100%);
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 1.2rem;
+  pointer-events: none;
+  transition: opacity .4s;
+}
+#loading.hidden { opacity: 0; }
+
+/* Экраны лежат поверх сцены, но не мешают крутить девушку */
+.screen {
+  position: fixed;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+.screen.active { display: block; }
+.screen button { pointer-events: auto; }
+
+/* ---------- Старт ---------- */
+#start-screen {
+  padding: 7vh 0 0 6vw;
+}
+#start-screen h1 {
+  font-size: clamp(2.2rem, 4vw, 3.4rem);
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--accent);
+}
+.lead {
+  margin: 10px 0 26px;
+  font-size: 1.2rem;
+  color: var(--muted);
+}
+
+.choices {
+  display: grid;
+  gap: 14px;
+  width: min(430px, 90vw);
+}
+
+.choice {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  backdrop-filter: blur(8px);
+  border: 2px solid transparent;
+  border-radius: 16px;
+  padding: 16px 18px;
+  cursor: pointer;
+  transition: border-color .15s, transform .15s, background .15s;
+}
+.choice:hover, .choice:focus-visible {
+  border-color: var(--accent);
+  background: #fff;
+  transform: translateX(6px);
+  outline: none;
+}
+.choice-title { font-size: 1.25rem; font-weight: 800; }
+.choice-text { color: var(--muted); font-size: .98rem; line-height: 1.35; }
+.choice-money { color: var(--accent); font-weight: 800; font-size: 1.1rem; }
+
+.hint {
+  margin-top: 22px;
+  color: var(--muted);
+  font-size: .95rem;
+}
+.hint.bottom {
+  position: fixed;
+  left: 0; right: 0; bottom: 20px;
+  text-align: center;
+  margin: 0;
+}
+
+/* ---------- Игра ---------- */
+.hud {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 22px;
+}
+.pill {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  background: var(--card);
+  backdrop-filter: blur(8px);
+  border-radius: 999px;
+  padding: 9px 18px;
+}
+.pill b { font-size: 1.25rem; font-weight: 800; }
+.pill-label { color: var(--muted); font-size: .9rem; }
+.pill.wide b { color: var(--accent); font-size: 1.05rem; }
+
+.back-btn {
+  margin-left: auto;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: none;
+  border-radius: 999px;
+  padding: 10px 20px;
+  cursor: pointer;
+  transition: background .15s;
+}
+.back-btn:hover { background: #e6cdee; }
