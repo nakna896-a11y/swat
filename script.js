@@ -24,6 +24,7 @@ const TIERS = {
 };
 
 const MODEL_URLS = [
+  'girl.glb', // свой файл: положи girl.glb рядом с index.html, и он загрузится вместо запасной модели
   'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Michelle.glb',
   'https://threejs.org/examples/models/gltf/Michelle.glb'
 ];
@@ -62,11 +63,11 @@ const CATEGORIES = [
     ]
   },
   // Эти категории пока выключены: для них нужна модель с morph targets
-  { id: 'face',  title: 'Форма лица',  kind: 'morph', options: [] },
-  { id: 'eyeShape', title: 'Форма глаз', kind: 'morph', options: [] },
-  { id: 'nose',  title: 'Нос',         kind: 'morph', options: [] },
-  { id: 'mouth', title: 'Рот',         kind: 'morph', options: [] },
-  { id: 'hairStyle', title: 'Причёска', kind: 'morph', options: [] }
+  { id: 'face',  title: 'Форма лица',  kind: 'morph', match: /jaw|chin|cheek|face/i, options: [] },
+  { id: 'eyeShape', title: 'Форма глаз', kind: 'morph', match: /eye|lid/i, options: [] },
+  { id: 'nose',  title: 'Нос',         kind: 'morph', match: /nose/i, options: [] },
+  { id: 'mouth', title: 'Рот',         kind: 'morph', match: /mouth|lip/i, options: [] },
+  { id: 'hairStyle', title: 'Причёска', kind: 'none', options: [] }
 ];
 
 const FIGURES = [
@@ -78,7 +79,7 @@ const FIGURES = [
 
 const state = {
   tier: null, money: 0, day: 1,
-  look: { figure: 1, hair: 0, skin: 0, eyes: 0 },
+  look: { figure: 1, hair: 0, skin: 0, eyes: 0, face: 0, eyeShape: 0, nose: 0, mouth: 0 },
   tab: 'figure'
 };
 
@@ -217,6 +218,11 @@ function lowerArm(side) {
   const hand = bones[side + 'hand'];
   if (!arm || !hand) return;
 
+  // уже опущены (A-поза или стойка) — ничего не трогаем
+  const pa = arm.getWorldPosition(new THREE.Vector3());
+  const ph = hand.getWorldPosition(new THREE.Vector3());
+  if (pa.y - ph.y > 0.6 * pa.distanceTo(ph)) return;
+
   const axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
   const v = new THREE.Vector3();
   const q = new THREE.Quaternion();
@@ -284,6 +290,40 @@ function setupIdle() {
   addIdle('head', [1, 0, 0], 0.05, 0.5);
 }
 
+/* ---- морфы (форма лица, глаз, носа, рта) ---- */
+
+const morphMeshes = [];
+const MORPH_SKIP = /blink|look|viseme|jawopen|mouthopen|smile|frown|tongue|cheekpuff/i;
+
+function setupMorphs() {
+  model.traverse(o => {
+    if (o.morphTargetDictionary && o.morphTargetInfluences) morphMeshes.push(o);
+  });
+  CATEGORIES.filter(c => c.kind === 'morph').forEach(cat => {
+    const names = new Set();
+    morphMeshes.forEach(m => Object.keys(m.morphTargetDictionary).forEach(n => {
+      if (cat.match.test(n) && !MORPH_SKIP.test(n)) names.add(n);
+    }));
+    cat.names = [...names].slice(0, 3);
+    cat.options = cat.names.length
+      ? [{ label: 'Обычный' }, ...cat.names.map(n => ({ label: n }))]
+      : [];
+  });
+}
+
+function applyMorph(cat, i) {
+  morphMeshes.forEach(m => {
+    (cat.names || []).forEach(n => {
+      const idx = m.morphTargetDictionary[n];
+      if (idx !== undefined) m.morphTargetInfluences[idx] = 0;
+    });
+    if (i > 0) {
+      const idx = m.morphTargetDictionary[cat.names[i - 1]];
+      if (idx !== undefined) m.morphTargetInfluences[idx] = 0.9;
+    }
+  });
+}
+
 /* ---- внешность ---- */
 
 function applyFigure(i) {
@@ -326,10 +366,12 @@ function applyLook(id) {
   const i = state.look[id];
   if (cat.kind === 'bones') applyFigure(i);
   else if (cat.kind === 'material') applyMaterialLook(cat, i);
+  else if (cat.kind === 'morph') applyMorph(cat, i);
 }
 
 function isAvailable(cat) {
-  if (cat.kind === 'morph') return false;
+  if (cat.kind === 'none') return false;
+  if (cat.kind === 'morph') return !!model && cat.options.length > 0;
   if (!model) return true; // пока грузится — не блокируем, применим после загрузки
   if (cat.kind === 'bones') return !!bones.hips;
   return parts[cat.id].length > 0;
@@ -360,11 +402,24 @@ function onModelLoaded(gltf) {
     }
   });
 
-  // рост ~1.7 м, ноги на подставке
-  const box = new THREE.Box3().setFromObject(model);
-  const size = box.getSize(new THREE.Vector3());
-  model.scale.setScalar(1.7 / size.y);
-  box.setFromObject(model);
+  // рост ~1.7 м, ноги на подставке (считаем по костям, это надёжнее габаритов)
+  model.updateMatrixWorld(true);
+  const wp = n => (bones[n] ? bones[n].getWorldPosition(new THREE.Vector3()) : null);
+  const head = wp('head');
+  const footL = wp('leftfoot');
+  const footR = wp('rightfoot');
+  let k = 1;
+  if (head && footL && footR) {
+    const footY = (footL.y + footR.y) / 2;
+    k = 1.7 / ((head.y - footY) * 1.2);
+  } else {
+    const box = new THREE.Box3().setFromObject(model, true);
+    k = 1.7 / box.getSize(new THREE.Vector3()).y;
+  }
+  model.scale.multiplyScalar(k);
+  model.updateMatrixWorld(true);
+
+  const box = new THREE.Box3().setFromObject(model, true);
   const center = box.getCenter(new THREE.Vector3());
   model.position.x -= center.x;
   model.position.z -= center.z;
@@ -377,6 +432,12 @@ function onModelLoaded(gltf) {
   lowerArm('right');
   setupIdle();
 
+  // если у модели один материал на всё (кожа, одежда, волосы вместе), красить по частям нельзя
+  if (originals.size <= 1) {
+    parts.hair = []; parts.skin = []; parts.eyes = [];
+  }
+
+  setupMorphs();
   Object.keys(state.look).forEach(applyLook);
 
   document.getElementById('parts-debug').textContent =
@@ -446,14 +507,23 @@ function renderCreator() {
   });
 }
 
-// Сдвиг картинки: девушка справа, пока слева меню
-let shiftCurrent = 0.2;
-let shiftTarget = 0.2;
+// Сдвиг картинки: на ПК девушка справа от меню, на телефоне — над меню
+const view = { x: 0.2, y: 0, tx: 0.2, ty: 0 };
+
+function isPortrait() {
+  return window.innerWidth / window.innerHeight < 0.95;
+}
+
+function updateViewTargets() {
+  const inGame = gameScreen.classList.contains('active');
+  view.tx = inGame ? 0 : (isPortrait() ? 0 : 0.2);
+  view.ty = inGame ? 0 : (isPortrait() ? 0.17 : 0);
+}
 
 function applyShift() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  camera.setViewOffset(w, h, -w * shiftCurrent, 0, w, h);
+  camera.setViewOffset(w, h, -w * view.x, h * view.y, w, h);
 }
 
 function resize() {
@@ -461,7 +531,11 @@ function resize() {
   const h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
+  camera.fov = isPortrait() ? 44 : 30;
   camera.updateProjectionMatrix();
+  updateViewTargets();
+  view.x = view.tx;
+  view.y = view.ty;
   applyShift();
 }
 window.addEventListener('resize', resize);
@@ -470,6 +544,7 @@ resize();
 function showScreen(screen) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   screen.classList.add('active');
+  updateViewTargets();
 }
 
 function renderHud() {
@@ -492,7 +567,6 @@ function startGame(tierKey) {
   shadowFloor.visible = false;
   controls.maxDistance = 9;
   controls.autoRotate = false;
-  shiftTarget = 0;
   showScreen(gameScreen);
 }
 
@@ -502,7 +576,6 @@ function backToMenu() {
   shadowFloor.visible = true;
   controls.maxDistance = 7;
   controls.autoRotate = true;
-  shiftTarget = 0.2;
   showScreen(startScreen);
 }
 
@@ -525,8 +598,9 @@ function animate() {
 
   if (model) updateIdle(t);
 
-  if (Math.abs(shiftTarget - shiftCurrent) > 0.0005) {
-    shiftCurrent += (shiftTarget - shiftCurrent) * 0.08;
+  if (Math.abs(view.tx - view.x) > 0.0005 || Math.abs(view.ty - view.y) > 0.0005) {
+    view.x += (view.tx - view.x) * 0.08;
+    view.y += (view.ty - view.y) * 0.08;
     applyShift();
   }
 
