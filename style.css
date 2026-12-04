@@ -260,3 +260,49 @@ body {
   line-height: 1.4;
   opacity: .7;
 }
+
+/* ---------- Телефон и узкие экраны: меню снизу, девушка сверху ---------- */
+@media (max-aspect-ratio: 19/20), (max-width: 760px) {
+  .screen { padding: 0; }
+
+  #creator-screen, #start-screen {
+    display: none;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0 16px 18px;
+    background: linear-gradient(to bottom, rgba(21,19,27,0) 0%, rgba(21,19,27,.55) 28%, rgba(21,19,27,.92) 52%);
+  }
+  #creator-screen.active, #start-screen.active { display: flex; }
+
+  #creator-screen h1, #start-screen h1 { font-size: 1.5rem; max-width: none; }
+  .lead { margin: 4px 0 12px; font-size: .95rem; }
+
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 6px;
+    pointer-events: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { white-space: nowrap; flex: none; padding: 6px 12px; font-size: .88rem; }
+
+  .options { width: 100%; gap: 8px; margin-top: 10px; }
+  .option { padding: 11px 12px; font-size: .95rem; }
+
+  .choices { width: 100%; gap: 8px; }
+  .choice { padding: 11px 14px; }
+  .choice-title { font-size: 1.05rem; }
+  .choice-text { font-size: .85rem; }
+
+  .primary { margin-top: 14px; padding: 12px 0; width: 100%; }
+  .debug { font-size: .65rem; margin-top: 10px; }
+  .hint { margin-top: 10px; }
+
+  .hud { flex-wrap: wrap; gap: 8px; padding: 12px; }
+  .pill { padding: 6px 12px; }
+  .back-btn { margin-left: 0; }
+
+  #loading { right: 12px; bottom: 12px; font-size: .8rem; }
+}
