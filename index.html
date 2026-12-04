@@ -9,6 +9,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 
+  <!-- Начинаем качать всё заранее, пока страница ещё собирается -->
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
+  <link rel="preload" as="fetch" crossorigin href="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Michelle.glb">
+
   <script type="importmap">
   {
     "imports": {
@@ -22,17 +26,29 @@
 
   <!-- 3D сцена -->
   <canvas id="scene"></canvas>
-  <div id="loading">Загрузка…</div>
+  <div id="loading">Загрузка персонажа…</div>
 
-  <!-- ЭКРАН 1: выбор старта -->
-  <section id="start-screen" class="screen active">
-    <h1>Симулятор жизни</h1>
-    <p class="lead">С чего начнётся её история?</p>
+  <!-- ЭКРАН 1: внешность -->
+  <section id="creator-screen" class="screen active">
+    <h1>Создай героиню</h1>
+    <p class="lead">Выбери внешность. Девушка справа меняется сразу.</p>
+
+    <div id="tabs" class="tabs"></div>
+    <div id="options" class="options"></div>
+
+    <button id="creator-next" class="primary">Дальше</button>
+    <p id="parts-debug" class="debug"></p>
+  </section>
+
+  <!-- ЭКРАН 2: выбор старта -->
+  <section id="start-screen" class="screen">
+    <h1>С чего начнётся её история?</h1>
+    <p class="lead">Выбери стартовые условия.</p>
 
     <div class="choices">
       <button class="choice" data-tier="poor">
         <span class="choice-title">Бедная жизнь</span>
-        <span class="choice-text">Пустой кошелёк. Всё придётся заработать самой.</span>
+        <span class="choice-text">Комната в общежитии. Всё придётся заработать самой.</span>
         <span class="choice-money">$100</span>
       </button>
 
@@ -44,19 +60,21 @@
 
       <button class="choice" data-tier="rich">
         <span class="choice-title">Богатая жизнь</span>
-        <span class="choice-text">Деньги семьи и все двери открыты. Но что дальше?</span>
+        <span class="choice-text">Особняк и деньги семьи. Но что дальше?</span>
         <span class="choice-money">$250,000</span>
       </button>
     </div>
 
+    <button id="to-creator" class="link-btn">← Изменить внешность</button>
     <p class="hint">Зажми мышь и крути девушку.</p>
   </section>
 
-  <!-- ЭКРАН 2: игра -->
+  <!-- ЭКРАН 3: игра -->
   <section id="game-screen" class="screen">
     <div class="hud">
       <div class="pill"><span class="pill-label">Деньги</span><b id="money">$0</b></div>
       <div class="pill"><span class="pill-label">День</span><b id="day">1</b></div>
+      <div class="pill"><span class="pill-label">Жильё</span><b id="place"></b></div>
       <div class="pill wide"><b id="tier-name"></b></div>
       <button id="back-btn" class="back-btn">В меню</button>
     </div>
