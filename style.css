@@ -1,9 +1,9 @@
 :root {
-  --ink: #2b2236;
-  --muted: #75697f;
-  --accent: #7c3a8c;
-  --accent-soft: #f1e3f5;
-  --card: rgba(255, 255, 255, 0.78);
+  --ink: #f2eef6;
+  --muted: #a79fb3;
+  --accent: #e8a7c0;
+  --accent-soft: rgba(232,167,192,.16);
+  --card: rgba(34, 31, 42, 0.72);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -13,7 +13,7 @@ html, body { height: 100%; overflow: hidden; }
 body {
   font-family: "Nunito", "Segoe UI", sans-serif;
   color: var(--ink);
-  background: linear-gradient(160deg, #f8e9ef 0%, #e6dcf3 55%, #d3d6f1 100%);
+  background: radial-gradient(ellipse at 70% 35%, #4a4456 0%, #25222e 55%, #15131b 100%);
 }
 
 #scene {
@@ -84,7 +84,7 @@ body {
 }
 .choice:hover, .choice:focus-visible {
   border-color: var(--accent);
-  background: #fff;
+  background: rgba(52, 47, 64, 0.95);
   transform: translateX(6px);
   outline: none;
 }
@@ -136,4 +136,4 @@ body {
   cursor: pointer;
   transition: background .15s;
 }
-.back-btn:hover { background: #e6cdee; }
+.back-btn:hover { background: rgba(232,167,192,.28); }
